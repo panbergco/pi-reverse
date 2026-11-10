@@ -260,3 +260,37 @@ assert.ok(invalidate, "Reversed.invalidate exists");
 assert.doesNotMatch(invalidate, /dropCache\(/);
 
 console.log("pi-reverse: invalidation cache regression check passed");
+
+// --- a message delivered by a machine after an answer has finished opens a turn of its own ---
+// Measured on a session a loop mails every minute: the person's question was answered in 15 seconds,
+// and an hour later that answer sat 1,416 lines up inside its own window, under 44 replies to mail.
+const turnsApi = await import("./turns.ts");
+const mail = (l) => mk("CustomMessageComponent", l);
+const tool = (l) => mk("ToolExecutionComponent", l);
+const note = (l) => mk("Text", l);
+const labels = (turns) => turns.map((t) => t.map((c) => c.label));
+
+// The answer stays with its question; each delivery and the reply to it stand alone. What was printed
+// after the finished answer (a blank line, an "inbox" notice) announces the delivery and leads it.
+const mailed = [q("Q1"), a("A1"), sp(), note("inbox"), mail("M1"), a("R1"), mail("M2"), a("R2")];
+assert.deepEqual(labels(groupTurns(mailed)), [["Q1", "A1"], ["·", "inbox", "M1", "R1"], ["M2", "R2"]]);
+assert.deepEqual(reverseTurns(mailed).map((c) => c.label), ["M2", "R2", "·", "inbox", "M1", "R1", "Q1", "A1"]);
+
+// A delivery that lands while the answer is still being worked on stays inside it: a tool ran last,
+// the answer is still streaming, or nothing has been said yet.
+assert.equal(groupTurns([q("Q1"), a("working"), tool("bash"), mail("M1"), a("A1")]).length, 1);
+const streamingAnswer = a("typing");
+streamingAnswer.isStreaming = true;
+assert.equal(groupTurns([q("Q1"), streamingAnswer, mail("M1")]).length, 1);
+assert.equal(groupTurns([q("Q1"), mail("M1"), a("A1")]).length, 1);
+
+// Two deliveries with no reply between them are one turn, and the next question still starts its own.
+assert.deepEqual(labels(groupTurns([q("Q1"), a("A1"), mail("M1"), mail("M2"), a("R"), sp(), q("Q2")])),
+	[["Q1", "A1"], ["M1", "M2", "R"], ["·", "Q2"]]);
+
+// What a turn is opened by: the question, or else the delivery that started it.
+assert.equal(turnsApi.opener([q("Q1"), a("A1")]).label, "Q1");
+assert.equal(turnsApi.opener([sp(), note("inbox"), mail("M1"), a("R1")]).label, "M1");
+assert.equal(turnsApi.opener([a("x")]), undefined);
+
+console.log("pi-reverse: delivered-message turn checks passed");

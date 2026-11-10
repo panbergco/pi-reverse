@@ -22,7 +22,7 @@ import {
 import { configFile, DEFAULTS, dockOrder, type ReverseConfig, readConfig, sanitize } from "./config.ts";
 import { dividerLabel, ruleTo, windowEdgeLabels } from "./reverse-label.ts";
 import { messageText, type QuestionRecord, QuestionTimes } from "./turn-time.ts";
-import { groupTurns, isQuestion, nextTurnOffset, reverseTurns, wheelGoesTo } from "./turns.ts";
+import { groupTurns, isQuestion, nextTurnOffset, opener, reverseTurns, wheelGoesTo } from "./turns.ts";
 
 /** pi mounts exactly these regions, in this order (interactive-mode init). */
 const REGIONS = ["document", "pending", "status", "widgetsAbove", "editor", "widgetsBelow", "footer"] as const;
@@ -122,7 +122,9 @@ class Reversed extends Container {
 	/** The question gets its own window too, so a long one cannot squeeze its answer to nothing. */
 	private windowed(turn: Component[], newest: boolean): Component[] {
 		if (!this.window) return turn;
-		const split = turn.findIndex((child) => isQuestion(child)) + 1;
+		// A turn opened by a delivery divides the same way: what arrived, then what was said back.
+		const first = opener(turn);
+		const split = first === undefined ? 0 : turn.indexOf(first) + 1;
 		if (split <= 0 || split >= turn.length) return turn;
 		const key = turn[split];
 		let box = this.windows.get(key);
@@ -631,10 +633,14 @@ function applyLayout(
 						return typeof question?.text === "string" ? question.text : "";
 					});
 					const matched = config.dividerTime === "on" ? questions().match(texts) : [];
-					return turns.map((_turn, index) => {
+					return turns.map((turn, index) => {
 						const found = matched[index];
+						// A turn opened by a delivery carries its own arrival time; it is nobody's question.
+						const arrived = config.dividerTime !== "on" || turn.some(isQuestion)
+							? undefined
+							: (opener(turn) as { message?: { timestamp?: unknown } } | undefined)?.message?.timestamp;
 						// An unmatched newest question is the one just submitted and not persisted yet.
-						const stamp = found?.at ?? (index === 0 ? Date.now() : undefined);
+						const stamp = found?.at ?? (typeof arrived === "number" ? arrived : index === 0 ? Date.now() : undefined);
 						return new Divider(
 							config.dividerStyle === "heavy" ? bright : dim,
 							white,

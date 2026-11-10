@@ -9,6 +9,32 @@ export function isQuestion(component: Renderable): boolean {
 }
 
 /**
+ * A message put into the session by something other than the person at the prompt: mail from a
+ * loop, another agent, an extension's notice.
+ */
+export function isDelivery(component: Renderable): boolean {
+	return component?.constructor?.name === "CustomMessageComponent";
+}
+
+/** What a turn is opened by: the person's question, or else the delivery that started it. */
+export function opener<T extends Renderable>(turn: readonly T[]): T | undefined {
+	return turn.find(isQuestion) ?? turn.find(isDelivery);
+}
+
+/**
+ * Where the answer that ended the run so far sits, or -1 while the run is still going: a tool ran
+ * last, the answer is still streaming, or nothing has been said since the turn was opened.
+ */
+function finishedAt(turn: readonly Renderable[]): number {
+	for (let i = turn.length - 1; i >= 0; i--) {
+		const name = turn[i]?.constructor?.name ?? "";
+		if (name === "AssistantMessageComponent") return (turn[i] as { isStreaming?: unknown }).isStreaming === true ? -1 : i;
+		if (isQuestion(turn[i]) || isDelivery(turn[i]) || name.endsWith("ExecutionComponent")) return -1;
+	}
+	return -1;
+}
+
+/**
  * Newest turn first, each turn still read normally: question, then its answer.
  * Groups children into turns at each question and reverses the GROUPS, never their contents.
  */
@@ -30,6 +56,17 @@ export function groupTurns(children: readonly Renderable[]): Renderable[][] {
 			const lead = trailing?.constructor?.name === "Spacer" ? [current.pop() as Renderable] : [];
 			if (current.length > 0) turns.push(current);
 			current = [...lead];
+		} else if (isDelivery(child)) {
+			// A delivery that arrives after the answer has finished is not part of that answer. Filed
+			// under the question, an hour of a loop's mail buried the person's answer 1,416 lines up
+			// its own window. It opens a turn of its own, led by whatever was printed since that
+			// answer (a blank line, an "inbox" notice), which announces it. One landing mid-run stays.
+			const done = finishedAt(current);
+			if (done >= 0) {
+				const lead = current.splice(done + 1);
+				turns.push(current);
+				current = lead;
+			}
 		}
 		current.push(child);
 	}
