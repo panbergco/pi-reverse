@@ -3,7 +3,7 @@
 Reverse mode for the [pi coding agent](https://pi.dev): **the prompt pinned to the top**, Q&A pairs
 stacked **downward, newest first** — and each pair still reads normally, question then answer.
 
-> **v0.17.7 · tested with pi 0.87.1**, the current release (September 2026). Every feature below
+> **v0.18.0 · tested with pi 0.87.1**, the current release (September 2026). Every feature below
 > works on stock pi — no fork and no patch. See [Compatibility](#compatibility).
 
 Named after Warp's *reverse mode*, which does the same for command blocks. VS Code declined the
@@ -91,7 +91,7 @@ warning rather than half-applying.
 
 The 0.87.1 check covered: the layout applying without a warning, turn stacking and seams, the question
 split, answer windows, the inner wheel with its hard stops, the wheel over the prompt, keyboard
-navigation, and a streamed reply followed to its end.
+navigation, a streamed reply followed to its end, and a delivered message opening its own block.
 
 ## Moving around
 
@@ -135,6 +135,12 @@ the rest, so a pasted log cannot squeeze the answer down to a few lines. The que
 
 Scrolling inside either never moves the pair below it by a single row.
 
+**A message nobody typed** — mail from an agent loop, another agent, an extension — opens a block of
+its own once the answer before it has finished. Its seam carries when it arrived, and it divides the
+same way: what was delivered, then what was said back. Filed under your last question instead, an hour
+of a loop's mail pushed the answer you were waiting for 1,416 lines up its own window. One that lands
+while an answer is still being worked on stays inside that answer, so a reply is never cut in two.
+
 ## Settings
 
 `/reverse` lists them all; changes apply immediately and persist to `<agent-dir>/pi-reverse.json`.
@@ -165,8 +171,8 @@ Scrolling inside either never moves the pair below it by a single row.
 
 pi's fullscreen layout is a vertical stack of seven regions (transcript, pending messages, status,
 widgets above and below, editor, footer). pi-reverse rebuilds that stack in the order you configure,
-and gives the transcript a mirror that groups the chat into turns — a turn starts at each question —
-and reverses the **groups**, never their contents. It reads pi's state and never writes to it.
+and gives the transcript a mirror that groups the chat into turns — a turn starts at each question, or at a
+message delivered after an answer has finished — and reverses the **groups**, never their contents. It reads pi's state and never writes to it.
 
 ## Performance
 
@@ -182,8 +188,8 @@ message. Wheel-to-repaint on a 1,165-component session: **25–28 ms**, against 
 
 ## Known limits
 
-- **Depends on pi's internal layout** — the seven regions, and the user-message component as the start
-  of a turn. If a pi release changes that shape, pi-reverse refuses to apply and prints a warning
+- **Depends on pi's internal layout** — the seven regions, the user-message component as the start
+  of a turn, and the custom-message component as a delivered message. If a pi release changes that shape, pi-reverse refuses to apply and prints a warning
   rather than breaking the screen.
 - **Flipping resets the scroll position**, because a fresh scroll view is built.
 - pi's startup "Update available" notice renders its lines in reverse order; it arrives as separate
@@ -192,7 +198,7 @@ message. Wheel-to-repaint on a 1,165-component session: **25–28 ms**, against 
 ## Tests
 
 ```bash
-node test.mjs    # 12 groups: layout order, turns, jumps, config, seams, timestamps, windows, wheel
+node test.mjs    # 13 groups: layout order, turns, jumps, config, seams, timestamps, windows, wheel, deliveries
 ```
 
 ## History
@@ -204,6 +210,8 @@ The first release moved the prompt and reversed individual messages. Since then:
 - **Timestamped seams**, correct on resumed and compacted sessions.
 - **Long questions capped**, so they cannot squeeze their answer.
 - **Hard stops** at the end of every window, and **a prompt that scrolls itself**.
+- **Delivered messages get a block of their own**, so a loop's mail cannot bury the answer to your
+  last question.
 - **Long-session performance**: the working spinner went from 4.9 s to 18 ms after Enter on a large
   session, and per-frame work from 80 ms to 2.4 ms.
 

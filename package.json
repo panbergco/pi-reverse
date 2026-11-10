@@ -1,6 +1,6 @@
 {
 	"name": "pi-reverse",
-	"version": "0.17.7",
+	"version": "0.18.0",
 	"description": "Reverse mode for pi: the prompt pinned to the top, Q&A pairs stacked newest first, long answers and questions in their own scrollable windows.",
 	"type": "module",
 	"keywords": [
