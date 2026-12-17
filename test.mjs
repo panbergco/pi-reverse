@@ -294,3 +294,43 @@ assert.equal(turnsApi.opener([sp(), note("inbox"), mail("M1"), a("R1")]).label, 
 assert.equal(turnsApi.opener([a("x")]), undefined);
 
 console.log("pi-reverse: delivered-message turn checks passed");
+
+// --- delivery-only and post-compaction transcripts (zero UserMessageComponent in view) ---
+// After compaction clears older turns, the kept suffix can contain only deliveries, assistant/tool
+// work, and a CompactionSummaryMessageComponent. None of those is a startup banner: turns must
+// still group, reverse, and expose an opener so answer windows and timestamped seams stay active.
+const compact = (l) => mk("CompactionSummaryMessageComponent", l);
+
+// Delivery-only transcript (no user prompt yet, or all user prompts evicted by compaction).
+const deliveryOnly = [mail("M1"), a("R1"), sp(), mail("M2"), a("R2")];
+assert.deepEqual(labels(groupTurns(deliveryOnly)), [["M1", "R1"], ["·", "M2", "R2"]]);
+assert.deepEqual(reverseTurns(deliveryOnly).map((c) => c.label), ["·", "M2", "R2", "M1", "R1"]);
+
+// Mid-turn compaction with no user message in the kept suffix: the compaction checkpoint anchors
+// the post-compaction continuation so it stays windowed and reversed above earlier work.
+const postCompactCont = [compact("C1"), a("A1"), tool("bash"), a("A2")];
+assert.deepEqual(labels(groupTurns(postCompactCont)), [["C1", "A1", "bash", "A2"]]);
+assert.equal(turnsApi.opener(postCompactCont)?.label, "C1");
+
+// Compaction followed by deliveries and later a manual user prompt: each pair stands on its own.
+const compactThenMailThenUser = [compact("C1"), sp(), mail("M1"), a("R1"), sp(), q("Q1"), a("A1")];
+assert.deepEqual(labels(groupTurns(compactThenMailThenUser)), [
+	["C1"],
+	["·", "M1", "R1"],
+	["·", "Q1", "A1"],
+]);
+assert.deepEqual(
+	reverseTurns(compactThenMailThenUser).map((c) => c.label),
+	["·", "Q1", "A1", "·", "M1", "R1", "C1"],
+);
+
+// Reversed.sync must pivot on the first turn opener (question, delivery, or compaction), not only
+// on a user question — otherwise delivery-only and post-compaction sessions collapse into banner.
+assert.equal(typeof turnsApi.isTurnStart, "function");
+assert.equal(turnsApi.isTurnStart(q("Q1")), true);
+assert.equal(turnsApi.isTurnStart(mail("M1")), true);
+assert.equal(turnsApi.isTurnStart(compact("C1")), true);
+assert.equal(turnsApi.isTurnStart(note("banner")), false);
+assert.match(source, /src\.findIndex\(\(child\) => isTurnStart\(child\)\)/);
+
+console.log("pi-reverse: post-compaction & delivery-only turn checks passed");

@@ -22,7 +22,7 @@ import {
 import { configFile, DEFAULTS, dockOrder, type ReverseConfig, readConfig, sanitize } from "./config.ts";
 import { dividerLabel, ruleTo, windowEdgeLabels } from "./reverse-label.ts";
 import { messageText, type QuestionRecord, QuestionTimes } from "./turn-time.ts";
-import { groupTurns, isQuestion, nextTurnOffset, opener, reverseTurns, wheelGoesTo } from "./turns.ts";
+import { groupTurns, isQuestion, isTurnStart, nextTurnOffset, opener, reverseTurns, wheelGoesTo } from "./turns.ts";
 
 /** pi mounts exactly these regions, in this order (interactive-mode init). */
 const REGIONS = ["document", "pending", "status", "widgetsAbove", "editor", "widgetsBelow", "footer"] as const;
@@ -74,13 +74,11 @@ class Reversed extends Container {
 
 	private sync(): void {
 		const src = this.source.children;
-		// Everything before the first question is the startup banner: it keeps its order and stays at
-		// the far end. A resumed session has its whole transcript after that point, so it is grouped
-		// into turns like any other.
-		// Everything before the first question is the startup banner and stays as it is. A session with
-		// no question yet is *all* banner: no turns, no rules, no reversal.
-		const firstQuestion = src.findIndex((child) => isQuestion(child));
-		this.pivot = this.deep ? 0 : firstQuestion < 0 ? src.length : firstQuestion;
+		// Everything before the first turn opener (question, delivery, or compaction checkpoint) is the
+		// startup banner and stays at the far end. A session with none yet is *all* banner: no turns,
+		// no rules, no reversal.
+		const firstTurn = src.findIndex((child) => isTurnStart(child));
+		this.pivot = this.deep ? 0 : firstTurn < 0 ? src.length : firstTurn;
 		const body = src.slice(this.pivot).map((child, index, all) => {
 			// The chat log is the document's last child: mirror it too, one level down.
 			if (!this.deep || index !== all.length - 1 || !(child instanceof Container)) return child;

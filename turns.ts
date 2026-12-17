@@ -16,9 +16,19 @@ export function isDelivery(component: Renderable): boolean {
 	return component?.constructor?.name === "CustomMessageComponent";
 }
 
-/** What a turn is opened by: the person's question, or else the delivery that started it. */
+/** A compaction checkpoint rendered into the transcript. */
+export function isCompaction(component: Renderable): boolean {
+	return component?.constructor?.name === "CompactionSummaryMessageComponent";
+}
+
+/** Anything that opens a real turn and separates the transcript from the startup banner. */
+export function isTurnStart(component: Renderable): boolean {
+	return isQuestion(component) || isDelivery(component) || isCompaction(component);
+}
+
+/** What a turn is opened by: the person's question, else a delivery, else a compaction checkpoint. */
 export function opener<T extends Renderable>(turn: readonly T[]): T | undefined {
-	return turn.find(isQuestion) ?? turn.find(isDelivery);
+	return turn.find(isQuestion) ?? turn.find(isDelivery) ?? turn.find(isCompaction);
 }
 
 /**
@@ -29,6 +39,7 @@ function finishedAt(turn: readonly Renderable[]): number {
 	for (let i = turn.length - 1; i >= 0; i--) {
 		const name = turn[i]?.constructor?.name ?? "";
 		if (name === "AssistantMessageComponent") return (turn[i] as { isStreaming?: unknown }).isStreaming === true ? -1 : i;
+		if (isCompaction(turn[i])) return i;
 		if (isQuestion(turn[i]) || isDelivery(turn[i]) || name.endsWith("ExecutionComponent")) return -1;
 	}
 	return -1;
@@ -44,14 +55,14 @@ export function reverseTurns(children: readonly Renderable[]): Renderable[] {
 
 /** Turns in chronological order; the last one is the newest (the one being answered). */
 export function groupTurns(children: readonly Renderable[]): Renderable[][] {
-	// No question yet (startup banner): one group, so nothing is reversed and no rule is drawn
+	// No turn opener yet (startup banner): one group, so nothing is reversed and no rule is drawn
 	// between pieces of the banner.
-	if (!children.some(isQuestion)) return children.length > 0 ? [[...children]] : [];
+	if (!children.some(isTurnStart)) return children.length > 0 ? [[...children]] : [];
 	const turns: Renderable[][] = [];
 	let current: Renderable[] = [];
 	for (const child of children) {
-		if (isQuestion(child) && current.length > 0) {
-			// A blank line before a question separates the turns, so it leads the new one.
+		if ((isQuestion(child) || isCompaction(child)) && current.length > 0) {
+			// A blank line before a question/compaction separates the turns, so it leads the new one.
 			const trailing = current[current.length - 1];
 			const lead = trailing?.constructor?.name === "Spacer" ? [current.pop() as Renderable] : [];
 			if (current.length > 0) turns.push(current);
