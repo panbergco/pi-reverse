@@ -111,8 +111,9 @@ navigation, a streamed reply followed to its end, and a delivered message openin
 | `alt+k` / `/reverse prev` | top of the previous pair; mid-pair, back to its question first |
 | `alt+l` / `/reverse tail` | end of the answer being written |
 | `/reverse question` | back to the newest question |
-| `alt+,` / `alt+.` | scroll inside the newest answer |
-| `alt+e` / `/reverse expand` | show that answer at full height, or window it again |
+| `alt+,` / `alt+.` | scroll inside the focused Q or A |
+| `alt+e` / `/reverse expand` | expand / collapse only the Q or A focused by the mouse (newest answer if untouched) |
+| `alt+a` / `/reverse expand-all` | expand / collapse all bundled Q & A windows |
 | `alt+w` / `/reverse window` | answer windows on or off |
 
 ## How a pair is laid out

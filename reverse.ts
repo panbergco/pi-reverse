@@ -22,7 +22,17 @@ import {
 import { configFile, DEFAULTS, dockOrder, type ReverseConfig, readConfig, sanitize } from "./config.ts";
 import { dividerLabel, ruleTo, windowEdgeLabels } from "./reverse-label.ts";
 import { messageText, type QuestionRecord, QuestionTimes } from "./turn-time.ts";
-import { groupTurns, isQuestion, isTurnStart, nextTurnOffset, opener, reverseTurns, wheelGoesTo } from "./turns.ts";
+import {
+	expandAllTarget,
+	groupTurns,
+	isQuestion,
+	isTurnStart,
+	nextTurnOffset,
+	opener,
+	reverseTurns,
+	targetWindow,
+	wheelGoesTo,
+} from "./turns.ts";
 
 /** pi mounts exactly these regions, in this order (interactive-mode init). */
 const REGIONS = ["document", "pending", "status", "widgetsAbove", "editor", "widgetsBelow", "footer"] as const;
@@ -52,8 +62,10 @@ class Reversed extends Container {
 	/** Windows survive re-syncs so their scroll position is not reset on every frame. */
 	private readonly windows = new WeakMap<Component, Component>();
 	private readonly questions = new WeakMap<Component, Component>();
-	/** The newest turn's answer window — what alt+e expands and the wheel scrolls. */
+	/** The newest turn's answer window — keyboard fallback when no Q or A has mouse focus. */
 	newestWindow: Windowed | undefined;
+	/** The Q or A window last touched by the mouse (hover, wheel, or click). */
+	focusedWindow: Windowed | undefined;
 	/** Line offset of that window inside the transcript content. */
 	newestWindowTop = 0;
 	/** Rows on screen, so off-screen turns can be reused instead of re-rendered every frame. */
@@ -201,6 +213,23 @@ class Reversed extends Container {
 		return lines;
 	}
 
+	/** The Q or A window targeted by keyboard actions: mouse-focused if mounted, else newest answer. */
+	activeWindow(): Windowed | undefined {
+		const windows = this.children.filter((child): child is Windowed => child instanceof Windowed);
+		return targetWindow(this.focusedWindow, windows, this.newestWindow);
+	}
+
+	/** Expand every folded Q & A window, or collapse them all back when all are already expanded. */
+	toggleAllExpanded(): boolean | undefined {
+		const windows = this.children.filter((child): child is Windowed => child instanceof Windowed);
+		const next = expandAllTarget(windows);
+		if (next === undefined) return undefined;
+		for (const box of windows) {
+			if (box.isClipped || box.isExpanded) box.setExpanded(next);
+		}
+		return next;
+	}
+
 	override handleMouse(event: TuiMouseEvent) {
 		// Container.handleMouse re-renders every child to find the target; use the layout from the
 		// last render instead, which is the difference between a smooth wheel and a stuttering one.
@@ -209,7 +238,9 @@ class Reversed extends Container {
 		for (let i = 0; i < this.children.length; i++) {
 			const height = this.heights[i];
 			if (event.y >= top && event.y < top + height) {
-				return this.children[i].handleMouse?.({ ...event, y: event.y - top, height });
+				const child = this.children[i];
+				if (child instanceof Windowed) this.focusedWindow = child;
+				return child.handleMouse?.({ ...event, y: event.y - top, height });
 			}
 			top += height;
 		}
@@ -421,11 +452,22 @@ class Windowed implements Component {
 		return this.clipped;
 	}
 
-	/** Show the answer at full height, or put the one-screen window back. */
-	toggleExpanded(): boolean {
-		this.expanded = !this.expanded;
-		this.dirty = true;
+	get isExpanded(): boolean {
 		return this.expanded;
+	}
+
+	/** Set expanded state, marking dirty only when it actually changes. */
+	setExpanded(value: boolean): boolean {
+		if (this.expanded !== value) {
+			this.expanded = value;
+			this.dirty = true;
+		}
+		return this.expanded;
+	}
+
+	/** Show this Q or A half at full height, or put its window back. */
+	toggleExpanded(): boolean {
+		return this.setExpanded(!this.expanded);
 	}
 
 	private expanded = false;
@@ -751,8 +793,9 @@ const USAGE = [
 	"/reverse divider-time on|off     stamp that rule with when the question was asked",
 	"/reverse divider-style line|heavy  weight of that rule",
 	"/reverse window                  toggle one-screen answer windows            (alt+w)",
-	"/reverse expand                  expand / collapse the newest answer         (alt+e)",
-	"                                 alt+, / alt+. scroll inside the answer",
+	"/reverse expand                  expand / collapse focused Q or A            (alt+e)",
+	"/reverse expand-all              expand / collapse all Q & A windows         (alt+a)",
+	"                                 alt+, / alt+. scroll inside the focused Q or A",
 	"/reverse answer-window screen|off",
 	"/reverse answer-lines 70%|screen|3..200   height of the newest answer",
 	"/reverse older-lines same|3..200      height of answers in older pairs",
@@ -874,21 +917,37 @@ export default function (pi: ExtensionAPI) {
 	pi.registerShortcut("alt+k", { description: "pi-reverse: previous Q&A pair", handler: () => move("prev") });
 	pi.registerShortcut("alt+l", { description: "pi-reverse: end of the current answer", handler: () => move("tail") });
 	const scrollAnswer = (lines: number): void => {
-		const box = tail?.mirror.inner?.newestWindow;
+		const box = tail?.mirror.inner?.activeWindow();
 		if (box?.scrollByLines(lines)) live?.requestRender();
 	};
-	pi.registerShortcut("alt+,", { description: "pi-reverse: scroll up inside the answer", handler: () => scrollAnswer(-5) });
+	pi.registerShortcut("alt+,", { description: "pi-reverse: scroll up inside the focused Q or A", handler: () => scrollAnswer(-5) });
 	pi.registerShortcut("alt+.", {
-		description: "pi-reverse: scroll down inside the answer",
+		description: "pi-reverse: scroll down inside the focused Q or A",
 		handler: () => scrollAnswer(5),
 	});
+	const toggleFocused = (): boolean => {
+		const box = tail?.mirror.inner?.activeWindow();
+		if (!box || (!box.isClipped && !box.isExpanded)) return false;
+		box.toggleExpanded();
+		live?.requestRender();
+		return true;
+	};
+	const toggleAll = (): boolean | undefined => {
+		const next = tail?.mirror.inner?.toggleAllExpanded();
+		if (next === undefined) return undefined;
+		live?.requestRender();
+		return next;
+	};
 	pi.registerShortcut("alt+e", {
-		description: "pi-reverse: expand / collapse the newest answer",
+		description: "pi-reverse: expand / collapse the focused Q or A",
 		handler: () => {
-			const box = tail?.mirror.inner?.newestWindow;
-			if (!box) return;
-			box.toggleExpanded();
-			live?.requestRender();
+			toggleFocused();
+		},
+	});
+	pi.registerShortcut("alt+a", {
+		description: "pi-reverse: expand / collapse all Q & A windows",
+		handler: () => {
+			toggleAll();
 		},
 	});
 	pi.registerShortcut("alt+w", {
@@ -932,12 +991,11 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 			if (rawKey === "expand") {
-				const box = tail?.mirror.inner?.newestWindow;
-				if (!box) ctx.ui.notify("pi-reverse: nothing to expand", "warning");
-				else {
-					box.toggleExpanded();
-					live?.requestRender();
-				}
+				if (!toggleFocused()) ctx.ui.notify("pi-reverse: nothing to expand", "warning");
+				return;
+			}
+			if (rawKey === "expand-all") {
+				if (toggleAll() === undefined) ctx.ui.notify("pi-reverse: nothing to expand", "warning");
 				return;
 			}
 			if (rawKey === "window") {

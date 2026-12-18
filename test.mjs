@@ -334,3 +334,42 @@ assert.equal(turnsApi.isTurnStart(note("banner")), false);
 assert.match(source, /src\.findIndex\(\(child\) => isTurnStart\(child\)\)/);
 
 console.log("pi-reverse: post-compaction & delivery-only turn checks passed");
+
+// --- focused Q/A expand (alt+e) and expand-all (alt+a) ---
+// alt+e targets whichever Q or A half the mouse focused, falling back to the newest answer only
+// when no window has been focused or the focused window is no longer mounted.
+const wQ1 = { id: "Q1", isClipped: true, isExpanded: false };
+const wA1 = { id: "A1", isClipped: true, isExpanded: false };
+const wQ2 = { id: "Q2", isClipped: false, isExpanded: false };
+const wA2 = { id: "A2", isClipped: true, isExpanded: false };
+assert.equal(turnsApi.targetWindow(wQ1, [wQ2, wA2, wQ1, wA1], wA2), wQ1);
+assert.equal(turnsApi.targetWindow(wA1, [wQ2, wA2, wQ1, wA1], wA2), wA1);
+assert.equal(turnsApi.targetWindow(undefined, [wQ2, wA2, wQ1, wA1], wA2), wA2);
+assert.equal(turnsApi.targetWindow({ id: "evicted" }, [wQ2, wA2], wA2), wA2);
+
+// expand-all expands all clipped/expanded Q & A windows if any is collapsed, collapses all if every
+// relevant one is already expanded, and returns undefined when nothing is folded.
+assert.equal(turnsApi.expandAllTarget([wQ2]), undefined);
+assert.equal(turnsApi.expandAllTarget([wQ1, wA1, wQ2, wA2]), true);
+assert.equal(
+	turnsApi.expandAllTarget([
+		{ isClipped: false, isExpanded: true },
+		{ isClipped: true, isExpanded: false },
+	]),
+	true,
+);
+assert.equal(
+	turnsApi.expandAllTarget([
+		{ isClipped: false, isExpanded: true },
+		{ isClipped: false, isExpanded: true },
+		{ isClipped: false, isExpanded: false },
+	]),
+	false,
+);
+
+// Reverse wiring: focus recorded in handleMouse, alt+e uses activeWindow, alt+a uses toggleAllExpanded.
+assert.match(source, /if \(child instanceof Windowed\) this\.focusedWindow = child;/);
+assert.match(source, /pi\.registerShortcut\("alt\+a"/);
+assert.match(source, /toggleAllExpanded\(/);
+
+console.log("pi-reverse: focused expand & expand-all checks passed");

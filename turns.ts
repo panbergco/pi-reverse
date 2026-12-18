@@ -114,3 +114,23 @@ export function wheelGoesTo(moved: boolean, clipped: boolean, chains: boolean): 
 	if (moved) return "window";
 	return clipped && !chains ? "window" : "transcript";
 }
+
+/**
+ * Which Q or A window a shortcut acts on: the one the mouse focused if it is still mounted, else
+ * the fallback (newest answer) for keyboard-only navigation.
+ */
+export function targetWindow<T>(focused: T | undefined, mounted: readonly T[], fallback: T | undefined): T | undefined {
+	if (focused !== undefined && mounted.includes(focused)) return focused;
+	return fallback;
+}
+
+/**
+ * Target state for expand-all across every bundled Q and A window: true to expand when any folded
+ * window is still collapsed, false to collapse all back when every relevant window is expanded, or
+ * undefined when nothing in the transcript is folded.
+ */
+export function expandAllTarget(windows: readonly { isClipped: boolean; isExpanded: boolean }[]): boolean | undefined {
+	const relevant = windows.filter((w) => w.isClipped || w.isExpanded);
+	if (relevant.length === 0) return undefined;
+	return relevant.some((w) => !w.isExpanded);
+}
